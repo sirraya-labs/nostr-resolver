@@ -1,4 +1,3 @@
-
 //!
 //! ## Architecture
 //!
@@ -36,7 +35,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use moka::sync::Cache as MokaCache;
-use nostr_did::document::{DidDocument, Profile, VerificationMethod};
+use nostr_did::document::{DidDocument, Profile};
 use nostr_did_key::{multikey_to_bip340_pubkey, public_key_to_multikey};
 use secp256k1::{Message, Secp256k1, XOnlyPublicKey};
 use serde::{Deserialize, Serialize};
@@ -319,9 +318,7 @@ impl Metrics {
             http_successes: self.http_successes.load(Ordering::Relaxed),
             http_failures: self.http_failures.load(Ordering::Relaxed),
             offline_resolutions: self.offline_resolutions.load(Ordering::Relaxed),
-            sig_verification_failures: self
-                .sig_verification_failures
-                .load(Ordering::Relaxed),
+            sig_verification_failures: self.sig_verification_failures.load(Ordering::Relaxed),
             event_id_mismatches: self.event_id_mismatches.load(Ordering::Relaxed),
             resolution_errors: self.resolution_errors.load(Ordering::Relaxed),
         }
@@ -414,10 +411,8 @@ impl CircuitBreaker {
         if failures >= self.failure_threshold || *state == CircuitState::HalfOpen {
             // Exponential backoff: 2^n * initial_backoff, capped at max_backoff
             let exponent = (failures - self.failure_threshold).min(8);
-            let backoff = std::cmp::min(
-                self.initial_backoff * (1u32 << exponent),
-                self.max_backoff,
-            );
+            let backoff =
+                std::cmp::min(self.initial_backoff * (1u32 << exponent), self.max_backoff);
             *state = CircuitState::Open {
                 retry_after: Instant::now() + backoff,
             };
@@ -542,14 +537,8 @@ impl Backend {
         metrics: &Metrics,
     ) -> Result<(EnrichedData, &'static str), ResolverError> {
         match self {
-            Self::Relay(b) => b
-                .resolve(pubkey_hex, metrics)
-                .await
-                .map(|d| (d, "relay")),
-            Self::Http(b) => b
-                .resolve(pubkey_hex, metrics)
-                .await
-                .map(|d| (d, "http")),
+            Self::Relay(b) => b.resolve(pubkey_hex, metrics).await.map(|d| (d, "relay")),
+            Self::Http(b) => b.resolve(pubkey_hex, metrics).await.map(|d| (d, "http")),
             Self::Offline => OfflineBackend::resolve(pubkey_hex, metrics)
                 .await
                 .map(|d| (d, "offline")),
@@ -664,12 +653,7 @@ impl RelayBackend {
                         tokio::time::sleep(base + jitter).await;
                     }
 
-                    match tokio::time::timeout(
-                        timeout,
-                        query_single_relay(&relay, &pubkey),
-                    )
-                    .await
-                    {
+                    match tokio::time::timeout(timeout, query_single_relay(&relay, &pubkey)).await {
                         Ok(Ok((data, sig_fail, id_fail))) => {
                             cb.record_success();
                             return Ok((data, sig_fail, id_fail));
@@ -684,8 +668,7 @@ impl RelayBackend {
                             last_err = Some(e);
                             // Don't retry on connection-refused-class errors
                             if last_err.as_deref().map_or(false, |e: &str| {
-                                e.contains("Connection refused")
-                                    || e.contains("No such host")
+                                e.contains("Connection refused") || e.contains("No such host")
                             }) {
                                 break;
                             }
@@ -839,8 +822,7 @@ impl HttpBackend {
                             if let Some(vm) = doc.verification_method.first() {
                                 match multikey_to_bip340_pubkey(&vm.public_key_multibase) {
                                     Ok(decoded)
-                                        if decoded.to_lowercase()
-                                            != pubkey_hex.to_lowercase() =>
+                                        if decoded.to_lowercase() != pubkey_hex.to_lowercase() =>
                                     {
                                         warn!(
                                             origin = %origin,
@@ -877,25 +859,18 @@ impl HttpBackend {
                                 follows: doc
                                     .follows
                                     .iter()
-                                    .filter_map(|f| {
-                                        f.strip_prefix("did:nostr:").map(String::from)
-                                    })
+                                    .filter_map(|f| f.strip_prefix("did:nostr:").map(String::from))
                                     .collect(),
                                 relays: doc
                                     .service
                                     .iter()
-                                    .filter_map(|s| {
-                                        match &s.service_endpoint {
-                                            nostr_did::document::ServiceEndpoint::Single(
-                                                url,
-                                            ) => Some(
-                                                url.trim_end_matches('/').to_lowercase(),
-                                            ),
-                                            nostr_did::document::ServiceEndpoint::Multiple(
-                                                urls,
-                                            ) => urls.first().map(|u| {
-                                                u.trim_end_matches('/').to_lowercase()
-                                            }),
+                                    .filter_map(|s| match &s.service_endpoint {
+                                        nostr_did::document::ServiceEndpoint::Single(url) => {
+                                            Some(url.trim_end_matches('/').to_lowercase())
+                                        }
+                                        nostr_did::document::ServiceEndpoint::Multiple(urls) => {
+                                            urls.first()
+                                                .map(|u| u.trim_end_matches('/').to_lowercase())
                                         }
                                     })
                                     .collect(),
@@ -940,10 +915,7 @@ struct OfflineBackend;
 
 impl OfflineBackend {
     #[instrument(skip(metrics), fields(backend = "offline"))]
-    async fn resolve(
-        pubkey_hex: &str,
-        metrics: &Metrics,
-    ) -> Result<EnrichedData, ResolverError> {
+    async fn resolve(pubkey_hex: &str, metrics: &Metrics) -> Result<EnrichedData, ResolverError> {
         let _ = public_key_to_multikey(pubkey_hex)
             .map_err(|e| ResolverError::InvalidDid(e.to_string()))?;
 
@@ -1234,10 +1206,7 @@ impl Resolve {
         let full_id = format!("{}#{}", parsed.did, fragment);
 
         // Check verification methods
-        let vm_match = doc
-            .verification_method
-            .iter()
-            .find(|vm| vm.id == full_id);
+        let vm_match = doc.verification_method.iter().find(|vm| vm.id == full_id);
 
         if let Some(vm) = vm_match {
             return DereferencingResult {
@@ -1621,9 +1590,7 @@ async fn query_single_relay(
                         // Kind 0: Profile metadata
                         0 => {
                             if event.created_at > latest_profile_ts {
-                                if let Ok(mut p) =
-                                    serde_json::from_str::<Profile>(&event.content)
-                                {
+                                if let Ok(mut p) = serde_json::from_str::<Profile>(&event.content) {
                                     p.timestamp = Some(event.created_at);
 
                                     // NIP-39: extract external identity claims
@@ -1876,8 +1843,7 @@ mod tests {
 
     #[test]
     fn parse_did_with_query_and_fragment() {
-        let parsed =
-            DidUrl::parse(&format!("{SPEC_DID}?versionId=123&hl=abc#key1")).unwrap();
+        let parsed = DidUrl::parse(&format!("{SPEC_DID}?versionId=123&hl=abc#key1")).unwrap();
         assert_eq!(parsed.query.get("versionId").unwrap(), "123");
         assert_eq!(parsed.query.get("hl").unwrap(), "abc");
         assert_eq!(parsed.fragment, Some("key1".to_string()));
@@ -1943,9 +1909,7 @@ mod tests {
     #[tokio::test]
     async fn version_id_returns_unsupported_option() {
         let resolver = Resolve::default();
-        let result = resolver
-            .resolve(&format!("{SPEC_DID}?versionId=123"))
-            .await;
+        let result = resolver.resolve(&format!("{SPEC_DID}?versionId=123")).await;
         assert_eq!(
             result.resolution_metadata.error.as_deref(),
             Some("unsupportedOption")
@@ -1964,13 +1928,11 @@ mod tests {
             kind: 0,
             content: "tampered content that was not signed".into(),
             tags: vec![],
-            pubkey: "124c0fa99407182ece5a24fad9b7f6674902fc422843d3128d38a0afbee0fdd2"
-                .into(),
+            pubkey: "124c0fa99407182ece5a24fad9b7f6674902fc422843d3128d38a0afbee0fdd2".into(),
             created_at: 1_700_000_000,
             sig: "00".repeat(64),
             // A made-up ID that won't match the computed hash
-            id: "0000000000000000000000000000000000000000000000000000000000000000"
-                .into(),
+            id: "0000000000000000000000000000000000000000000000000000000000000000".into(),
         };
         assert!(!verify_event_id(&event));
     }
@@ -1983,8 +1945,7 @@ mod tests {
             kind: 0,
             content: "{}".into(),
             tags: vec![],
-            pubkey: "124c0fa99407182ece5a24fad9b7f6674902fc422843d3128d38a0afbee0fdd2"
-                .into(),
+            pubkey: "124c0fa99407182ece5a24fad9b7f6674902fc422843d3128d38a0afbee0fdd2".into(),
             created_at: 0,
             sig: "00".repeat(64),
             id: compute_event_id_for_test(
@@ -2019,8 +1980,7 @@ mod tests {
     fn signature_verification_rejects_garbage_sig() {
         // Build an event whose ID matches (so we pass the ID check) but
         // whose signature is all-zeros.
-        let pubkey =
-            "124c0fa99407182ece5a24fad9b7f6674902fc422843d3128d38a0afbee0fdd2";
+        let pubkey = "124c0fa99407182ece5a24fad9b7f6674902fc422843d3128d38a0afbee0fdd2";
         let id = compute_event_id_for_test_pub(pubkey, 0, 0, &[], "{}");
         let event = NostrEvent {
             kind: 0,
@@ -2144,10 +2104,9 @@ mod tests {
 
     #[test]
     fn decode_hex_32_valid() {
-        let bytes = decode_hex_32(
-            "124c0fa99407182ece5a24fad9b7f6674902fc422843d3128d38a0afbee0fdd2",
-        )
-        .unwrap();
+        let bytes =
+            decode_hex_32("124c0fa99407182ece5a24fad9b7f6674902fc422843d3128d38a0afbee0fdd2")
+                .unwrap();
         assert_eq!(bytes.len(), 32);
     }
 
@@ -2158,10 +2117,10 @@ mod tests {
 
     #[test]
     fn decode_hex_32_invalid_chars() {
-        assert!(decode_hex_32(
-            "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
-        )
-        .is_err());
+        assert!(
+            decode_hex_32("gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg")
+                .is_err()
+        );
     }
 
     #[test]
