@@ -3,9 +3,7 @@
 
 Enterprise-grade W3C DID Resolution for the `did:nostr` method.
 
-[![crates.io](https://img.shields.io/crates/v/nostr-did-resolver.svg)](https://crates.io/crates/nostr-did-resolver)
-[![docs.rs](https://docs.rs/nostr-did-resolver/badge.svg)](https://docs.rs/nostr-did-resolver)
-[![License](https://img.shields.io/crates/l/nostr-did-resolver.svg)](LICENSE)
+[![crates.io](https://img.shields.io/crates/v/nostr-did-resolver.svg)](https://crates.io/crates/nostr-did-resolver/0.2.0)
 
 ## Architecture
 
