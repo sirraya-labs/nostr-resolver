@@ -1,0 +1,30 @@
+[package]
+name = "nostr-did-resolver"
+version = "0.2.0"
+edition = "2021"
+description = "Enterprise-grade DID resolver for the did:nostr method"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nostr-did/nostr-did-resolver"
+keywords = ["nostr", "did", "resolver", "ssi", "w3c"]
+categories = ["cryptography", "web-programming"]
+
+[dependencies]
+nostr-did-key = "0.1"
+nostr-did = "0.1.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+futures-util = "0.3"
+reqwest = { version = "0.12", features = ["json"] }
+secp256k1 = { version = "0.30", features = ["alloc"] }
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+moka = { version = "0.12", features = ["sync"] }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+static_assertions = "1"
+
+[dev-dependencies]
+tokio-test = "0.4"
